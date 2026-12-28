@@ -86,11 +86,10 @@ export async function getKpiData() {
 }
 
 export async function getMonthlyIntakeData() {
-  const now = new Date();
-  const startOfYear = new Date(now.getFullYear(), 0, 1);
-  const endOfYear = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
+  const startOfYear = new Date(2025, 0, 1);
+  const endOfYear = new Date(2025, 11, 31, 23, 59, 59, 999);
 
-  // Aggregate patient count by month
+  // Aggregate patient count by month for 2025
   const monthlyData = await MotherInfo.aggregate([
     {
       $match: {
@@ -110,22 +109,13 @@ export async function getMonthlyIntakeData() {
 
   // Format into { month: "Jan", intake: number }
   const monthNames = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
   ];
 
   return monthNames.map((name, idx) => {
     const monthData = monthlyData.find((d) => d._id === idx + 1);
+
     return {
       month: name,
       intake: monthData ? monthData.intake : 0,
