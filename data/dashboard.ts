@@ -1,75 +1,75 @@
+
 import dbConnect from "@/lib/db";
 import Appointment from "@/models/appointment";
 import MotherInfo from "@/models/mother-info";
 import PaymentEntry from "@/models/payment-history";
 
+const YEAR = 2025;
+
+const startOfYear = new Date(YEAR, 0, 1);
+const endOfYear = new Date(YEAR + 1, 0, 1);
+
 export async function getKpiData() {
   await dbConnect();
 
-  const now = new Date();
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  // 1. Total Patients registered in 2025
+  const totalPatients = await MotherInfo.countDocuments({
+    createdAt: { $gte: startOfYear, $lt: endOfYear },
+  });
 
-  // 1. Total Patients
-  const totalPatients = await MotherInfo.countDocuments();
-
-  // 2. Active Clients (status !== "closed")
+  // 2. Active Clients registered in 2025
   const activeClients = await MotherInfo.countDocuments({
+    createdAt: { $gte: startOfYear, $lt: endOfYear },
     status: { $ne: "closed" },
   });
 
-  // 3. New Patient Intake: from first Tuesday of previous month to today
-  const firstOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const dayOfWeek = firstOfLastMonth.getDay(); // 0=Sun..6=Sat
-  const offsetToTuesday = (2 - dayOfWeek + 7) % 7; // 2 = Tuesday
-  const firstTuesdayLastMonth = new Date(
-    firstOfLastMonth.getFullYear(),
-    firstOfLastMonth.getMonth(),
-    firstOfLastMonth.getDate() + offsetToTuesday
-  );
-  firstTuesdayLastMonth.setHours(0, 0, 0, 0);
+  // 3. New Patient Intake in 2025
+  const newPatientIntake = totalPatients;
 
-  const newPatientIntake = await MotherInfo.countDocuments({
-    createdAt: { $gte: firstTuesdayLastMonth, $lte: now },
-  });
-
-  // 4. Total Upcoming Appointments
+  // 4. Total Appointments in 2025
   const totalAppointments = await Appointment.countDocuments({
-    date: { $gte: today },
+    date: { $gte: startOfYear, $lt: endOfYear },
   });
 
-  // 5. Revenue (sum of all payments in PaymentEntry)
+  // 5. Total Revenue received in 2025
   const revenueAgg = await PaymentEntry.aggregate([
-    { $group: { _id: null, total: { $sum: "$amount" } } },
-  ]);
-  const revenue = `R ${revenueAgg[0]?.total?.toLocaleString() || "0"}`;
-
-  // 6. Mothers Due This Month
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-  const endOfMonth = new Date(
-    now.getFullYear(),
-    now.getMonth() + 1,
-    0,
-    23,
-    59,
-    59,
-    999
-  );
-  const mothersDueThisMonth = await MotherInfo.countDocuments({
-    edd: { $gte: startOfMonth, $lte: endOfMonth },
-  });
-
-  // 7. Payments KPI – sum of payments for the current month
-  const paymentsAgg = await PaymentEntry.aggregate([
     {
       $match: {
-        createdAt: { $gte: startOfMonth, $lte: endOfMonth },
+        createdAt: { $gte: startOfYear, $lt: endOfYear },
       },
     },
     {
-      $group: { _id: null, totalPayments: { $sum: "$amount" } },
+      $group: {
+        _id: null,
+        total: { $sum: "$amount" },
+      },
     },
   ]);
+
+  const revenue = `R ${
+    revenueAgg[0]?.total?.toLocaleString() || "0"
+  }`;
+
+  // 6. Mothers Due in 2025
+  const mothersDueThisMonth = await MotherInfo.countDocuments({
+    edd: { $gte: startOfYear, $lt: endOfYear },
+  });
+
+  // 7. Total Payments received in 2025
+  const paymentsAgg = await PaymentEntry.aggregate([
+    {
+      $match: {
+        createdAt: { $gte: startOfYear, $lt: endOfYear },
+      },
+    },
+    {
+      $group: {
+        _id: null,
+        totalPayments: { $sum: "$amount" },
+      },
+    },
+  ]);
+
   const paymentsThisMonth = `R ${
     paymentsAgg[0]?.totalPayments?.toLocaleString() || "0"
   }`;
@@ -79,21 +79,19 @@ export async function getKpiData() {
     activeClients,
     newPatientIntake,
     totalAppointments,
-    revenue, // ✅ Now using PaymentEntry as the revenue source
+    revenue,
     mothersDueThisMonth,
     paymentsThisMonth,
   };
 }
 
 export async function getMonthlyIntakeData() {
-  const startOfYear = new Date(2025, 0, 1);
-  const endOfYear = new Date(2025, 11, 31, 23, 59, 59, 999);
+  await dbConnect();
 
-  // Aggregate patient count by month for 2025
   const monthlyData = await MotherInfo.aggregate([
     {
       $match: {
-        createdAt: { $gte: startOfYear, $lte: endOfYear },
+        createdAt: { $gte: startOfYear, $lt: endOfYear },
       },
     },
     {
@@ -107,7 +105,6 @@ export async function getMonthlyIntakeData() {
     },
   ]);
 
-  // Format into { month: "Jan", intake: number }
   const monthNames = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -124,60 +121,63 @@ export async function getMonthlyIntakeData() {
 }
 
 export async function getAppointmentStatusData() {
-  // Aggregate appointments by status
-  const now = new Date();
+  await dbConnect();
 
-  const statusData = await Appointment.aggregate([
-    { $match: { date: { $lte: now } } },
+  const appointmentStatusData = await Appointment.aggregate([
+    {
+      $match: {
+        date: { $gte: startOfYear, $lt: endOfYear },
+      },
+    },
     {
       $group: {
         _id: "$status",
         value: { $sum: 1 },
       },
     },
-    { $sort: { _id: 1 } },
+    {
+      $sort: { _id: 1 },
+    },
   ]);
 
-  // Map aggregation to chart format
-  return statusData.map((item) => ({
+  return appointmentStatusData.map((item) => ({
     status: item._id,
     value: item.value,
   }));
 }
 
 export async function getMonthDuePatients() {
-  const now = new Date();
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-  const endOfMonth = new Date(
-    now.getFullYear(),
-    now.getMonth() + 1,
-    0,
-    23,
-    59,
-    59,
-    999
-  );
+  await dbConnect();
 
   const patients = await MotherInfo.find({
-    edd: { $gte: startOfMonth, $lte: endOfMonth },
+    edd: { $gte: startOfYear, $lt: endOfYear },
   }).select("fullName edd");
 
-  // Format data for the table
   return patients.map((p, idx) => ({
     id: idx + 1,
     name: p.fullName,
-    dueDate: p.edd ? new Date(p.edd).toLocaleDateString() : "-",
+    dueDate: p.edd
+      ? new Date(p.edd).toLocaleDateString()
+      : "-",
   }));
 }
 
-export async function getPatientsForMonth(year: number, month: number) {
+export async function getPatientsForMonth(
+  year: number,
+  month: number
+) {
   await dbConnect();
 
-  const startOfMonth = new Date(year, month, 1);
-  const endOfMonth = new Date(year, month + 1, 0, 23, 59, 59, 999);
+  // Only allow months within 2025
+  if (year !== YEAR || month < 0 || month > 11) {
+    return [];
+  }
+
+  const startOfMonth = new Date(YEAR, month, 1);
+  const endOfMonth = new Date(YEAR, month + 1, 1);
 
   const patients = await MotherInfo.find({
-    edd: { $gte: startOfMonth, $lte: endOfMonth },
+    edd: { $gte: startOfMonth, $lt: endOfMonth },
   }).select("fullName edd");
 
   return patients.map((p, idx) => ({
@@ -190,15 +190,10 @@ export async function getPatientsForMonth(year: number, month: number) {
 export async function getMonthlyRevenueData() {
   await dbConnect();
 
-  const now = new Date();
-  const startOfYear = new Date(now.getFullYear(), 0, 1);
-  const endOfYear = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
-
-  // Aggregate revenue by month for the current year
   const monthlyRevenue = await PaymentEntry.aggregate([
     {
       $match: {
-        createdAt: { $gte: startOfYear, $lte: endOfYear },
+        createdAt: { $gte: startOfYear, $lt: endOfYear },
       },
     },
     {
@@ -212,24 +207,16 @@ export async function getMonthlyRevenueData() {
     },
   ]);
 
-  // Format data for the chart
   const monthNames = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
   ];
 
   return monthNames.map((name, idx) => {
-    const revenueData = monthlyRevenue.find((d) => d._id === idx + 1);
+    const revenueData = monthlyRevenue.find(
+      (d) => d._id === idx + 1
+    );
+
     return {
       month: name,
       revenue: revenueData ? revenueData.totalRevenue : 0,
